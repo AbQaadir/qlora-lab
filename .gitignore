@@ -1,0 +1,21 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# OS & test caches
+.DS_Store
+.pytest_cache/
+
+# Heavy ML artifacts & checkpoints (model weights go to Hugging Face, not GitHub)
+outputs/checkpoints/
+outputs/mlx_fused/
+outputs/mlx_data/
+outputs/adapters/*.safetensors
+hf_export/*.safetensors

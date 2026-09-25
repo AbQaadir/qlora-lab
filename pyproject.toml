@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qlora-lab"
+version = "0.1.0"
+description = "From-scratch PyTorch & Apple Silicon MLX replication of QLoRA (Dettmers et al., 2023)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "accelerate>=1.16.0",
+    "datasets>=5.2.0",
+    "huggingface-hub>=2.8.0",
+    "matplotlib>=3.11.2",
+    "mlx>=0.33.0",
+    "mlx-lm>=0.32.2",
+    "numpy>=2.5.5",
+    "safetensors>=0.8.0",
+    "scipy>=1.18.1",
+    "torch>=2.16.0",
+    "tqdm>=4.70.2",
+    "transformers>=5.27.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
