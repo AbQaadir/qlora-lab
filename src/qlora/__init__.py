@@ -1,5 +1,16 @@
 """qlora: From-scratch PyTorch implementation of QLoRA (Dettmers et al., 2023)."""
 
+from .data import (
+    IGNORE_INDEX,
+    LengthGroupedBatchSampler,
+    OASST1Dataset,
+    QLoRACollator,
+    export_conversations_to_jsonl,
+    extract_top_ranked_conversations,
+    format_conversation_tokens,
+    load_oasst1_conversations,
+    load_oasst1_datasets,
+)
 from .double_quant import (
     DoubleQuantizedWeight,
     DoubleQuantState,
@@ -35,8 +46,12 @@ __all__ = [
     "DoubleQuantState",
     "DoubleQuantizedWeight",
     "FP4_E2M1_TABLE",
+    "IGNORE_INDEX",
     "INT4_TABLE",
+    "LengthGroupedBatchSampler",
     "NF4_QUANT_TABLE",
+    "OASST1Dataset",
+    "QLoRACollator",
     "QLoRALinear",
     "QuantizedWeight",
     "TARGET_MODULE_PRESETS",
@@ -45,8 +60,13 @@ __all__ = [
     "dequantize_blockwise",
     "dequantize_constants",
     "dequantize_double_blockwise",
+    "export_conversations_to_jsonl",
+    "extract_top_ranked_conversations",
+    "format_conversation_tokens",
     "inject_qlora",
     "load_lora_adapters",
+    "load_oasst1_conversations",
+    "load_oasst1_datasets",
     "pack_4bit",
     "quantize_blockwise",
     "quantize_constants",
