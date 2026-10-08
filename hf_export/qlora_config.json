@@ -1,0 +1,24 @@
+{
+  "r": 64,
+  "alpha": 16.0,
+  "dropout": 0.1,
+  "target_modules": "all_linear",
+  "double_quant": true,
+  "compute_dtype": "bfloat16",
+  "adapter_dtype": "float32",
+  "quant_type": "nf4",
+  "blocksize1": 64,
+  "blocksize2": 256,
+  "exclude_modules": [
+    "lm_head"
+  ],
+  "adapted_layers": 168,
+  "quantized_only_layers": 0,
+  "num_adapter_tensors": 336,
+  "num_trainable_params": 35192832,
+  "base_model": "Qwen/Qwen2.5-0.5B",
+  "dataset": "OpenAssistant/oasst1",
+  "init_val_loss": 1.9372572541236877,
+  "final_val_loss": 1.9149366438388824,
+  "max_steps": 100
+}
