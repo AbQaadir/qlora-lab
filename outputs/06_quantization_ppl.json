@@ -1,0 +1,69 @@
+{
+  "model_id": "Qwen/Qwen2.5-0.5B",
+  "dataset": "OpenAssistant/oasst1 (validation, en, rank==0, target-only)",
+  "val_conversations": 149,
+  "max_length": 384,
+  "device": "mps",
+  "results": [
+    {
+      "label": "BF16 (Reference)",
+      "quant_type": "bf16",
+      "double_quant": false,
+      "linear_bpp": 16.0,
+      "val_loss": 1.722893635479641,
+      "ppl": 5.600711456525766,
+      "delta_ppl_vs_bf16": 0.0,
+      "rel_ppl_increase_pct": 0.0,
+      "eval_tokens": 34144,
+      "elapsed_seconds": 5.446705583999574
+    },
+    {
+      "label": "NF4 + DQ",
+      "quant_type": "nf4",
+      "double_quant": true,
+      "linear_bpp": 4.1269532144288,
+      "val_loss": 1.8202061341427818,
+      "ppl": 6.173130811768599,
+      "delta_ppl_vs_bf16": 0.5724193552428325,
+      "rel_ppl_increase_pct": 10.220475732165566,
+      "eval_tokens": 34144,
+      "elapsed_seconds": 7.723728042001312
+    },
+    {
+      "label": "NF4",
+      "quant_type": "nf4",
+      "double_quant": false,
+      "linear_bpp": 4.5,
+      "val_loss": 1.8204889853136665,
+      "ppl": 6.174877136010017,
+      "delta_ppl_vs_bf16": 0.5741656794842509,
+      "rel_ppl_increase_pct": 10.251656132280333,
+      "eval_tokens": 34144,
+      "elapsed_seconds": 7.618170000001555
+    },
+    {
+      "label": "FP4 (E2M1)",
+      "quant_type": "fp4",
+      "double_quant": false,
+      "linear_bpp": 4.5,
+      "val_loss": 1.841136843395518,
+      "ppl": 6.303700509369312,
+      "delta_ppl_vs_bf16": 0.7029890528435461,
+      "rel_ppl_increase_pct": 12.551781292436448,
+      "eval_tokens": 34144,
+      "elapsed_seconds": 7.506399082994903
+    },
+    {
+      "label": "Int4",
+      "quant_type": "int4",
+      "double_quant": false,
+      "linear_bpp": 4.5,
+      "val_loss": 1.8980060654090964,
+      "ppl": 6.672576488056913,
+      "delta_ppl_vs_bf16": 1.0718650315311473,
+      "rel_ppl_increase_pct": 19.138015586970564,
+      "eval_tokens": 34144,
+      "elapsed_seconds": 7.5189130829967326
+    }
+  ]
+}

@@ -261,3 +261,37 @@ class TestModelInjectionAndAdapters:
         assert stats["adapted_layers"] == 14
         assert stats["linear_compression_ratio"] > 3.0
         assert stats["trainable_pct"] > 0.0
+
+    @pytest.mark.parametrize("quant_type", ["nf4", "fp4", "int4"])
+    @pytest.mark.parametrize("double_quant", [True, False])
+    def test_inject_qlora_all_quant_types_forward_backward(
+        self, quant_type: str, double_quant: bool
+    ) -> None:
+        """Verify inject_qlora supports nf4, fp4, and int4 with and without Double Quantization."""
+        from qlora.nf4 import QUANT_TABLES
+
+        torch.manual_seed(7)
+        model = _ToyLM(n_layers=1)
+        inject_qlora(
+            model,
+            r=4,
+            alpha=8.0,
+            dropout=0.0,
+            target_modules="all_linear",
+            double_quant=double_quant,
+            compute_dtype=torch.float32,
+            quant_type=quant_type,
+        )
+
+        qlora_mods = [m for m in model.modules() if isinstance(m, QLoRALinear)]
+        assert len(qlora_mods) == 7
+        for mod in qlora_mods:
+            assert mod.quant_type == quant_type
+            assert torch.equal(mod.quant_table, QUANT_TABLES[quant_type])
+
+        ids = torch.randint(0, 64, (2, 8))
+        logits = model(ids)
+        logits.pow(2).mean().backward()
+        for name, p in model.named_parameters():
+            if p.requires_grad:
+                assert p.grad is not None and not torch.isnan(p.grad).any(), f"Bad grad on {name}"
