@@ -1,6 +1,36 @@
-# qlora-lab
+# QLoRA Paper Replication on Apple Silicon (`qlora-lab`)
 
-From-scratch **PyTorch** and native **Apple Silicon (`mlx-lm`)** replication of **[QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314)** (Dettmers et al., 2023), paired with structured first-principles learning guides and full experimental benchmarks on Apple M5 Pro (24 GB Unified Memory).
+[![Paper](https://img.shields.io/badge/Paper-arXiv%3A2305.14314-b31b1b.svg)](https://arxiv.org/abs/2305.14314)
+[![HF Adapters](https://img.shields.io/badge/🤗%20Adapters-Qaadir%2FQLoRA--Qwen2.5--0.5B--OASST1-yellow.svg)](https://huggingface.co/Qaadir/QLoRA-Qwen2.5-0.5B-OASST1)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-lightgrey.svg)](LICENSE)
+[![Hardware](https://img.shields.io/badge/Apple%20Silicon-M5%20Pro%20MPS%20%2B%20MLX-black.svg)](#quickstart--reproduction)
+
+A clean, zero-shortcut, from-scratch **PyTorch** and native **Apple Silicon (`mlx-lm`)** replication of **Dettmers et al. (2023), *QLoRA: Efficient Finetuning of Quantized LLMs* (`arXiv:2305.14314`, NeurIPS 2023)** — built without external quantization libraries (`bitsandbytes`) and paired with a 4-stage self-study curriculum.
+
+Every core mechanism from the paper — **4-bit NormalFloat (`NF4`)**, **2-per-byte `uint8` bit-packing**, **Double Quantization (`DQ`)**, **custom on-the-fly `torch.autograd.Function`**, **Table 2 / Fig. 3 post-quantization perplexity**, **Tables 3 & 4 4-way fidelity comparison + 3-seed variance**, **Fig. 2 3-way target-layer ablation**, **Fig. 4 rank insensitivity sweep**, **Table 10 target-only masking**, and **Section 5/6.1 Guanaco OASST1 training & qualitative evaluation** — is verified end-to-end with 62 automated unit tests and raw committed JSON telemetry.
+
+> **Scope note:** This repository is a *transfer replication* of QLoRA on modern open-weight **`Qwen/Qwen2.5-0.5B`** (from-scratch PyTorch NF4+DQ) and **`mlx-community/Qwen2.5-3B-Instruct-4bit`** (native Apple Silicon MLX) using the paper's exact **`OpenAssistant/oasst1` (Guanaco)** dataset. It validates the paper's algorithmic, quantization, memory, fidelity, and ablation claims on local 24 GB Apple Silicon hardware; it does not re-run the paper's 7B–65B LLaMA MMLU/Vicuna tables.
+
+> **Read the full analysis & self-study guides:** [Executive Claim-by-Claim Verdict (`reports/VERDICT.md`)](reports/VERDICT.md) | [Detailed Replication Report (`reports/REPLICATION_REPORT.md`)](reports/REPLICATION_REPORT.md) | [4-Stage Learning Roadmap (`docs/00_learning_roadmap.md`)](docs/00_learning_roadmap.md)
+
+---
+
+## Key Replication Results (Apple M5 Pro, 24 GB Unified Memory)
+
+| Claim from Dettmers et al. (2023) | Measured Result | Verdict |
+| :--- | :--- | :---: |
+| **NF4 Quantile Grid** (Sec. 3, Eq. 4 & App. E) | `scipy.stats.norm.ppf` derivation matches Appendix E to **`1.19e-7`** (`< 1e-6`), exact `0.0` at idx 7, lossless `uint8` bit-packing | **PASS** |
+| **Pretrained Weight Normality** (App. F) | Shapiro-Wilk ($B=64$, `33,600` blocks across all 168 linear layers): **`86.4%`** normal ($p > 0.05$; `o_proj` `93.3%`) | **PASS** |
+| **Double Quantization** (Sec. 3, $B_1=64, B_2=256$) | Constant overhead `0.500 -> 0.127` bpp (**`4.127` bpp = `3.88x` linear compression**); SQNR drops only `0.01 dB` (`20.50 -> 20.49 dB`) | **PASS** |
+| **On-the-Fly Autograd** (Eq. 5–6) | `saved_tensors_hooks` proves **zero** 16-bit base weights cached in `ctx`; exact gradient parity (`atol=1e-6`), `lm_head` excluded | **PASS** |
+| **Post-Quantization Perplexity** (Table 2 & Fig. 3, `34,144` val tokens) | `BF16` **`5.601`** $<$ `NF4+DQ` **`6.173`** $\approx$ `NF4` **`6.175`** $<$ `FP4` **`6.304`** $<$ `Int4` **`6.673`** | **PASS** |
+| **Memory Reduction** (Fig. 1 & Fig. 6, MPS) | Steady-state: `4,923 MB` Full FT $\to$ `2,666 MB` 16-bit LoRA (`-46%`) $\to$ **`2,162 MB` 4-bit QLoRA (`-56%`)**; 4-way peak alloc **`-65%`** (`4.22 -> 1.46 GB`) | **PASS** |
+| **NF4 Beats FP4 in Training** (Tables 3 & 4, 40 steps) | **`NF4+DQ` PPL `5.722`** (`1.7443` loss) beats **`FP4` PPL `5.777`** (`1.7539` loss) at every checkpoint | **PASS** |
+| **4-Bit QLoRA vs. 16-Bit Full FT & LoRA** (Tables 3 & 4) | `16-bit LoRA` (**`5.335`**) $\le$ `16-bit Full FT` (`5.359`); `NF4+DQ` (`5.722`) drops `-0.713` PPL at `-65%` RAM, leaving a `+0.387` PPL floor at 0.5B scale | **PARTIAL (0.5B caveat)** |
+| **3-Way Target-Layer Ablation** (Fig. 2, `r=64`) | **`all_linear` `5.722`** $<$ `ffn_only` `5.763` $<$ `attention_only (q,v)` `5.924`; matched ~4.4M budget: `all_linear (r=8)` **`5.729`** vs `attention_only (r=64)` `5.924` | **PASS** |
+| **LoRA Rank $r$ Insensitivity** (App. A.1 & Fig. 4, $\alpha=16$) | `r=8`: `5.729` \| `r=16`: `5.717` \| `r=32`: `5.724` \| `r=64`: `5.722` — **`0.012` PPL** spread across 8x params (`<` 3-seed std!) | **PASS** |
+| **Target-Only Masking (`-100`)** (App. B.3 & Table 10) | `train_on_source=False` (**`5.722` PPL**) beats `train_on_source=True` (`5.757` PPL) on identical held-out target-only val | **PASS** |
+| **3-Seed Stability & MLX 3B Scale** (Sec. 5 & 6.1) | 3-seed NF4+DQ: **`5.743 ± 0.018` PPL** (`1.7479 ± 0.0031` loss); MLX `Qwen2.5-3B-Instruct-4bit`: val **`1.8421 -> 1.3089`** in **`3.68 GB`** Metal at **`272.7 tok/s`** | **PASS** |
 
 ---
 
@@ -32,47 +62,23 @@ flowchart LR
 
 ---
 
-## Key Results (Measured on Apple M5 Pro, 24 GB Unified Memory)
+## Visual Proofs Gallery
 
-### 1. Real-Weight Quantization Benchmark (`Qwen/Qwen2.5-0.5B`, All 168 Linear Layers / 357.8M Params)
+| NF4, Normality & Double Quantization (`01`) | Table 2 & Fig. 3: Post-Quant Model PPL (`06`) |
+| :---: | :---: |
+| ![Quantization Analysis](outputs/01_quantization_analysis.png) | ![Post-Quantization PPL](outputs/06_quantization_ppl.png) |
 
-| Method | MSE | SQNR (dB) | Cosine Sim | Bits / Param | Compression vs. FP16 |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **NF4 + DQ** (`B1=64, B2=256`) | `3.706e-06` | **20.49 dB** | `0.995462` | **4.1270** | **3.88x** |
-| **NF4** (`B1=64`) | `3.698e-06` | 20.50 dB | `0.995470` | 4.5000 | 3.56x |
-| **FP4 (E2M1)** (`B1=64`) | `4.740e-06` | 19.42 dB | `0.994234` | 4.5000 | 3.56x |
-| **Int4** (`B1=64`) | `5.567e-06` | 18.72 dB | `0.993097` | 4.5000 | 3.56x |
+| Fig. 1 & 6: Memory Breakdown & 65B Scaling (`02`) | Tables 3 & 4: 4-Way Fidelity + 3-Seed Variance (`07`) |
+| :---: | :---: |
+| ![Memory Breakdown](outputs/02_memory_breakdown.png) | ![4-Way Fidelity Comparison](outputs/07_fidelity_comparison.png) |
 
-- Derived NF4 quantiles match **Appendix E** to **`1.19e-7`** (`< 1e-6`) with an exact `0.0` bin.
-- **Shapiro-Wilk normality check (Appendix F)**: **`86.4%`** of 33,600 sampled 64-weight blocks pass normality ($p > 0.05$).
-
-![QLoRA Quantization Analysis](outputs/01_quantization_analysis.png)
-
-### 2. Steady-State Training Memory Footprint (`Qwen/Qwen2.5-0.5B`, MPS, `B=2, L=256`)
-
-| Regime | Weights (+Consts) | Gradients | AdamW States | Activations | Total Measured | Savings |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **16-bit Full FT** | 942.3 MB | 942.3 MB | 1,884.6 MB | 1,153.5 MB | **4,922.7 MB** | — |
-| **16-bit LoRA** (`r=64`) | 1,076.5 MB | 134.2 MB | 268.5 MB | 1,186.3 MB | **2,665.6 MB** | **-46%** |
-| **4-bit QLoRA (NF4+DQ+GC)** | **570.1 MB** | 134.2 MB | 268.5 MB | 1,189.0 MB | **2,161.8 MB** | **-56%** |
-
-![QLoRA Memory Breakdown](outputs/02_memory_breakdown.png)
-
-### 3. OASST1 Fine-Tuning & Figure 2 Target-Layer Ablation
-
-- **From-Scratch PyTorch QLoRA (`Qwen/Qwen2.5-0.5B`, 100 steps, `B_eff=16`)**:
-  - Train loss: `~1.95 -> ~1.34`; Validation loss: **`1.9373` (PPL `6.94`) $\to$ `1.8043` (PPL `6.08`)** at step 60 (168 adapted layers, `lm_head` excluded, 35.19M trainable params).
-- **Target-Layer Ablation (40 steps, identical 4-bit NF4+DQ base, paralleling Figure 2)**:
-  - `attention_only (q_proj, v_proj)` (4.33M params): Final Val Loss `1.8456` (**PPL `6.33`**).
-  - `all_linear (q,k,v,o + gate,up,down)` (35.19M params): Final Val Loss **`1.8069`** (**PPL `6.09`**) — winning at every checkpoint!
-- **Native Apple Silicon MLX Track (`mlx-community/Qwen2.5-3B-Instruct-4bit`, 100 iters)**:
-  - Validation loss: **`1.8421` (PPL `6.31`) $\to$ `1.3089` (PPL `3.70`)** in `171.5s`.
-  - Peak Metal memory: **`3.68 GB`** training / **`1.90 GB`** inference at **`272.7 tok/s`**!
-  - Qualitative highlight ([outputs/05_mlx_eval.md](outputs/05_mlx_eval.md)): Base `Qwen2.5-3B-Instruct-4bit` fell for the false 1921 general-relativity Nobel premise, whereas our MLX 4-bit QLoRA-adapted model corrected it accurately to the **photoelectric effect**.
-
-| Training Curve | Target-Layer Ablation (Fig. 2) |
+| 100-Step OASST1 Training Curve (`03`) | 2-Way Target-Layer Check (`04`) |
 | :---: | :---: |
 | ![Training Curve](outputs/03_training_curve.png) | ![Ablation Targets](outputs/04_ablation_targets.png) |
+
+<p align="center">
+  <img src="outputs/08_paper_ablations.png" alt="Figure 2 (3-Way), Figure 4 (Rank Sweep), and Table 10 (Masking) Ablations" width="98%" />
+</p>
 
 ---
 
@@ -83,24 +89,27 @@ flowchart LR
 | **Section 2 & 3, Eq. (1)–(2)** | Symmetric & block-wise absmax quantization ($B_1 = 64$) | [`src/qlora/nf4.py`](src/qlora/nf4.py) (`quantize_blockwise`, `dequantize_blockwise`) |
 | **Section 3, Eq. (4) & Appendix E** | 4-bit NormalFloat (`NF4`) asymmetric quantile table + exact `0.0` + 2-per-byte packing | [`src/qlora/nf4.py`](src/qlora/nf4.py) (`compute_nf4_quantiles`, `NF4_QUANT_TABLE`, `pack_4bit`, `unpack_4bit`) |
 | **Section 3 (Double Quantization)** | Mean-centered 8-bit quantization of FP32 block constants ($B_2 = 256$, `0.127` bpp) | [`src/qlora/double_quant.py`](src/qlora/double_quant.py) (`quantize_constants`, `dequantize_constants`, `bits_per_parameter`) |
-| **Section 3, Eq. (5)–(6)** | Storage (`NF4`) vs. compute (`BF16`) dtype; on-the-fly dequant in forward & backward without caching 16-bit weights | [`src/qlora/layers.py`](src/qlora/layers.py) (`_DequantLinearFn`, `QLoRALinear`) |
-| **Section 4 & Figure 2** | Adapting all Transformer linear layers (`all_linear` vs `attention_only` vs `ffn_only`, excluding `lm_head`) | [`src/qlora/model_utils.py`](src/qlora/model_utils.py) (`inject_qlora`, `save_lora_adapters`), [`scripts/04_ablation_and_eval.py`](scripts/04_ablation_and_eval.py) |
-| **Section 3, Table 2 & Figure 3** | NF4 + DQ vs. NF4 vs. FP4 vs. Int4 quantization fidelity & bit-rate | [`scripts/01_verify_nf4_and_dq.py`](scripts/01_verify_nf4_and_dq.py), [`outputs/01_quantization_analysis.png`](outputs/01_quantization_analysis.png) |
-| **Appendix F** | Empirical Shapiro-Wilk normality testing of pretrained weights (64-weight blocks) | [`scripts/01_verify_nf4_and_dq.py`](scripts/01_verify_nf4_and_dq.py) |
-| **Figure 1 & Figure 6** | 16-bit Full FT vs. 16-bit LoRA vs. 4-bit QLoRA memory breakdown & scaling | [`scripts/02_memory_benchmark.py`](scripts/02_memory_benchmark.py), [`outputs/02_memory_breakdown.png`](outputs/02_memory_breakdown.png) |
-| **Section 5.1, Appendix B.1–B.3 (Table 10)** | OASST1 Guanaco `rank == 0` tree extraction, `-100` target-only masking, `group_by_length` batching | [`src/qlora/data.py`](src/qlora/data.py) (`extract_top_ranked_conversations`, `OASST1Dataset`, `LengthGroupedBatchSampler`) |
-| **Appendix B.2** | Paper hyperparameters (`r=64, alpha=16, dropout=0.1, beta2=0.999, lr=2e-4, grad_clip=0.3, B_eff=16`) | [`scripts/03_train_qlora.py`](scripts/03_train_qlora.py) |
-| **Section 6.1** | Qualitative evaluation (Factual Recall, Suggestibility, Math, Refusal, Theory of Mind) | [`scripts/04_ablation_and_eval.py`](scripts/04_ablation_and_eval.py), [`outputs/04_qualitative_eval.md`](outputs/04_qualitative_eval.md), [`outputs/05_mlx_eval.md`](outputs/05_mlx_eval.md) |
+| **Section 3, Eq. (5)–(6)** | Storage (`NF4`) vs. compute (`BF16`) dtype; on-the-fly dequant without caching 16-bit weights | [`src/qlora/layers.py`](src/qlora/layers.py) (`_DequantLinearFn`, `QLoRALinear`) |
+| **Appendix F** | Empirical Shapiro-Wilk normality testing of pretrained weights (64-weight blocks) | [`scripts/01_verify_nf4_and_dq.py`](scripts/01_verify_nf4_and_dq.py), [`outputs/01_quantization_analysis.png`](outputs/01_quantization_analysis.png) |
+| **Table 2 & Figure 3** | Zero-shot post-quantization model perplexity (`BF16` vs `NF4+DQ` vs `NF4` vs `FP4` vs `Int4`) | [`scripts/06_quantization_ppl.py`](scripts/06_quantization_ppl.py), [`outputs/06_quantization_ppl.png`](outputs/06_quantization_ppl.png) |
+| **Figure 1 & Figure 6** | 16-bit Full FT vs. 16-bit LoRA vs. 4-bit QLoRA memory breakdown & 65B scaling | [`scripts/02_memory_benchmark.py`](scripts/02_memory_benchmark.py), [`outputs/02_memory_breakdown.png`](outputs/02_memory_breakdown.png) |
+| **Section 4, Tables 3 & 4** | Controlled 4-way fidelity comparison (`Full FT` vs `16-bit LoRA` vs `NF4+DQ` vs `FP4`) + 3-seed variance | [`scripts/07_fidelity_comparison.py`](scripts/07_fidelity_comparison.py), [`outputs/07_fidelity_comparison.png`](outputs/07_fidelity_comparison.png) |
+| **Section 4, Fig. 2 & App. A.1 Fig. 4** | 3-way target-layer ablation (`all_linear`, `ffn_only`, `attention_only`) + rank sweep `r ∈ {8,16,32,64}` | [`src/qlora/model_utils.py`](src/qlora/model_utils.py), [`scripts/08_paper_ablations.py`](scripts/08_paper_ablations.py) |
+| **Section 5.1, App. B.1–B.3 (Table 10)** | OASST1 Guanaco `rank == 0` tree extraction, `-100` target-only masking ablation, `group_by_length` | [`src/qlora/data.py`](src/qlora/data.py), [`scripts/08_paper_ablations.py`](scripts/08_paper_ablations.py) |
+| **Section 6.1** | 5-category qualitative eval (Factual Recall, Suggestibility, Math, Refusal, Theory of Mind) | [`scripts/04_ablation_and_eval.py`](scripts/04_ablation_and_eval.py), [`outputs/04_qualitative_eval.md`](outputs/04_qualitative_eval.md), [`outputs/05_mlx_eval.md`](outputs/05_mlx_eval.md) |
 | **Section 3 (Paged Optimizers) $\to$ Apple Silicon** | Unified Memory + native Metal 4-bit QLoRA (`mlx-lm`) on 24 GB Mac | [`scripts/05_mlx_qlora_demo.py`](scripts/05_mlx_qlora_demo.py), [`docs/04_apple_silicon_and_mlx.md`](docs/04_apple_silicon_and_mlx.md) |
 
 ---
 
-## Learning Documentation
+## Learning Documentation (4-Stage Curriculum)
 
-1. [`docs/01_qlora_theory.md`](docs/01_qlora_theory.md) — First-principles derivation of 65B memory walls, block-wise outlier mitigation, NF4 quantile optimality, Double Quantization bit math, and storage vs. compute dtypes.
-2. [`docs/02_code_walkthrough.md`](docs/02_code_walkthrough.md) — Annotated equation-to-code walkthrough of 4-bit bit-packing, why standard PyTorch autograd leaks 16-bit base weights, and how `_DequantLinearFn` prevents it.
-3. [`docs/03_experiments_guide.md`](docs/03_experiments_guide.md) — Interpreting every plot, metric, ablation, and qualitative generation across small-scale Apple Silicon runs vs. the paper's 7B–65B tables.
-4. [`docs/04_apple_silicon_and_mlx.md`](docs/04_apple_silicon_and_mlx.md) — NVIDIA CUDA + `bitsandbytes` + Paged Optimizers vs. Apple Silicon Unified Memory + PyTorch MPS vs. Native MLX, with 24 GB Mac memory budgeting tables.
+Start with the guided study roadmap and work straight through:
+
+0. [`docs/00_learning_roadmap.md`](docs/00_learning_roadmap.md) — 4-stage *Read $\to$ Run $\to$ Inspect $\to$ Experiment* study plan & plain-English glossary.
+1. [`docs/01_qlora_theory.md`](docs/01_qlora_theory.md) — 65B memory walls, block-wise outlier mitigation, NF4 quantile derivation (`offset=0.9677083`), worked 4-weight hand calculation, Double Quantization bit math, and self-check quiz.
+2. [`docs/02_code_walkthrough.md`](docs/02_code_walkthrough.md) — 4-bit bit-packing, why naive PyTorch autograd leaks 16-bit weights, `_DequantLinearFn`, model injection, OASST1 tree/masking pipeline (`data.py`), and self-check quiz.
+3. [`docs/03_experiments_guide.md`](docs/03_experiments_guide.md) — Detailed guide to all 8 experiments, plot-reading tips, hands-on CLI exercises, and self-check quiz.
+4. [`docs/04_apple_silicon_and_mlx.md`](docs/04_apple_silicon_and_mlx.md) — NVIDIA CUDA + Paged Optimizers vs. Apple Silicon Unified Memory + MPS vs. Native MLX, 24 GB Mac memory budgeting table, CLI flag reference, and self-check quiz.
 
 ---
 
@@ -110,26 +119,46 @@ flowchart LR
 # Install environment (Python 3.12 via uv)
 uv sync
 
-# 1. Run full automated unit test suite (56 tests: NF4, DQ, autograd memory & gradients, OASST1)
+# Run full automated unit test suite (62 tests: NF4, DQ, autograd hooks, quant types, OASST1)
 uv run pytest -v
 
-# 2. Verify Appendix E NF4 table, Appendix F Shapiro-Wilk normality, & NF4+DQ vs FP4/Int4
-uv run python scripts/01_verify_nf4_and_dq.py --max-layers 0
-
-# 3. Benchmark steady-state MPS memory (16-bit Full FT vs 16-bit LoRA vs 4-bit QLoRA)
-uv run python scripts/02_memory_benchmark.py
-
-# 4. Run end-to-end from-scratch PyTorch QLoRA fine-tuning on OASST1
-uv run python scripts/03_train_qlora.py --max-steps 100 --subset-size 500
-
-# 5. Run Figure 2 target-layer ablation & Section 6.1 qualitative evaluation
-uv run python scripts/04_ablation_and_eval.py --ablation-steps 40 --subset-size 500
-
-# 6. Run native Apple Silicon MLX 4-bit QLoRA demo (Qwen2.5-3B-Instruct-4bit)
-uv run python scripts/05_mlx_qlora_demo.py --iters 100
+# Reproduce ALL 8 experiments end-to-end (or pass --fast for a rapid smoke run)
+./reproduce.sh
+./reproduce.sh --fast
 ```
 
-Trained adapters and Model Card are staged for Hugging Face Hub at `Qaadir/qlora-lab` (see [`hf_export/README.md`](hf_export/README.md)).
+### Individual Experiment Scripts
+
+```bash
+uv run python scripts/01_verify_nf4_and_dq.py --max-layers 0          # Appendix E, Appendix F, NF4+DQ vs FP4/Int4
+uv run python scripts/02_memory_benchmark.py                          # Steady-state MPS memory + 65B scaling
+uv run python scripts/03_train_qlora.py --max-steps 100 --subset-size 500  # 100-step OASST1 training + adapters
+uv run python scripts/04_ablation_and_eval.py --ablation-steps 40     # 2-way target check + Sec. 6.1 qualitative eval
+uv run python scripts/05_mlx_qlora_demo.py --iters 100                # Native Apple Silicon MLX 3B-4bit track
+uv run python scripts/06_quantization_ppl.py                          # Table 2 & Fig. 3 post-quant model PPL
+uv run python scripts/07_fidelity_comparison.py                       # Tables 3 & 4 4-way fidelity + 3-seed variance
+uv run python scripts/08_paper_ablations.py                           # Fig. 2 (3-way), Fig. 4 (rank), Table 10 (masking)
+```
+
+### Loading Published Adapters from Hugging Face Hub
+
+Trained adapters and Model Card are published at **[`Qaadir/QLoRA-Qwen2.5-0.5B-OASST1`](https://huggingface.co/Qaadir/QLoRA-Qwen2.5-0.5B-OASST1)** (see [`hf_export/README.md`](hf_export/README.md)):
+
+```python
+import torch
+from huggingface_hub import snapshot_download
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from qlora import inject_qlora, load_lora_adapters
+
+adapter_dir = snapshot_download("Qaadir/QLoRA-Qwen2.5-0.5B-OASST1")
+device = "mps" if torch.backends.mps.is_available() else "cpu"
+
+tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
+model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", dtype=torch.bfloat16)
+inject_qlora(model, r=64, alpha=16.0, dropout=0.0, target_modules="all_linear", double_quant=True)
+load_lora_adapters(model, adapter_dir)
+model = model.to(device).eval()
+```
 
 ---
 
